@@ -1,0 +1,28 @@
+{
+  "values": [
+    30.789608636681304,
+    35.270384177096794,
+    41.95235392680606,
+    41.71330722922842,
+    40.44749683231337,
+    36.87817782917155,
+    30.331501776206203,
+    23.15167380558045,
+    14.696938456699069,
+    10.0,
+    6.6332495807108,
+    4.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "statistical_configuration": "nominal",
+  "metadata": {
+    "description": "Synthetic chamber DSD with coalescence: Poisson counts from the FP-Smol steady model with the Hall kernel at the values in parameters_coal.py (seed 0), stored as 2*sqrt(counts)",
+    "source": "make_synthetic_data.py full_coal"
+  }
+}

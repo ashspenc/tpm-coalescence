@@ -26,3 +26,21 @@ asks whether its effect can be seen in, and measured from, chamber data.
 3. **How would you design an experiment to measure it?**
    Find which chamber conditions (for example, several injection rates) make the
    coalescence strength measurable.
+
+## Relevon files (`relevon/`)
+
+These are the files uploaded to Relevon. Each follows the Relevon template for its role.
+
+| File | Relevon role | What it is |
+|---|---|---|
+| `full.py` | Model `full` | Steady FP-Smol without coalescence (5 parameters: `log_Dx`, `log_s`, `log_Jinj`, `log_r_dry`, `log_h`) |
+| `full_coal.py` | Model `full_coal` | `full` plus coalescence with the Hall kernel, scaled by a 6th parameter `log_eta` |
+| `parameters.py`, `parameters_coal.py` | Parameters | Starting values for each model (also the true values of the synthetic data) |
+| `nominal.py` | Statistical configuration | Chamber conditions (records), the 19 instrument bins (1 µm wide, 1–20 µm), σ = 1 |
+| `dataset.py`, `dataset_coal.py` | Dataset | Synthetic counts from each model, stored as `2√counts` |
+| `datasets/counts_*.json` | Dataset import | The same data in the format Relevon imports (fit against these) |
+| `datasets/counts_*_table.csv` | (none) | The same data as a readable table, not for import |
+
+Both models predict `2√(expected counts)` in each bin, which makes Poisson counts
+roughly Gaussian with σ = 1, as Relevon's likelihood assumes. With η → 0,
+`full_coal` reduces exactly to `full`.

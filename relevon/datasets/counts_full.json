@@ -1,0 +1,28 @@
+{
+  "values": [
+    31.176914536239792,
+    36.0,
+    43.22036556994862,
+    43.634848458542855,
+    42.89522117905443,
+    39.698866482558415,
+    33.1058907144937,
+    25.37715508089904,
+    16.1245154965971,
+    10.392304845413264,
+    6.6332495807108,
+    3.4641016151377544,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "statistical_configuration": "nominal",
+  "metadata": {
+    "description": "Synthetic chamber DSD: Poisson counts from the FP-Smol steady model at the values in parameters.py (seed 0), stored as 2*sqrt(counts)",
+    "source": "make_synthetic_data.py full"
+  }
+}

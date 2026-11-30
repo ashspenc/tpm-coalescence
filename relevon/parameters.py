@@ -1,0 +1,19 @@
+import numpy as np
+from relevon import Parameters
+
+parameters = Parameters(
+    values=np.array([
+        np.log(1.0),     # log_Dx     D_x   = 1      um^4/s
+        np.log(9e-4),    # log_s      s     = 9e-4
+        np.log(100.0),   # log_Jinj   J_inj = 100    cm^-3 s^-1
+        np.log(0.065),   # log_r_dry  r_dry = 0.065  um (NaCl)
+        np.log(1.0),     # log_h      h     = 1      m
+    ]),
+    model_id="full",
+    metadata={
+        "description": "Initial parameter guess: FP-Smol steady benchmark "
+                       "(fp-smol examples/dx_estimation/core.py) with D_x = 1 um^4/s; "
+                       "also the true values of the synthetic dataset",
+        "source": "manual",
+    },
+)
