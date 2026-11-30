@@ -1,0 +1,159 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{listings,xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{language=Python, basicstyle=\ttfamily\small, columns=fullflexible,
+        keepspaces=true, frame=single, rulecolor=\color{black!30},
+        commentstyle=\color{black!55}, keywordstyle=\color{blue!60!black}}
+
+\title{Jacobian of the Smoluchowski coalescence operator}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent Code: \texttt{CoalescenceOperator.jacobian} in \texttt{coalescence.py},\\
+used by \texttt{solve\_steady\_coalescence} in \texttt{solver\_steady\_coal.py}\\
+(both in \texttt{src/tpm\_coalescence/}).
+
+\section{The Jacobian we need}
+
+The steady state solves, in every cell,
+\begin{equation}
+  F(N) = AN - b - S(N) = 0,
+\end{equation}
+where $N_i$ is the number density in cell $i$ (per m$^3$ per unit $x=r^2$), $A$ and $b$
+are the condensation--diffusion--settling operator and the injection, and $S(N)$ is the
+per-cell coalescence source. $AN-b$ is linear, but $S$ is quadratic (a collision needs two
+droplets), so we use Newton's method:
+\begin{equation}
+  \frac{\partial F}{\partial N}\,\delta N = -F(N), \qquad N \leftarrow N + \delta N,
+  \qquad
+  \frac{\partial F}{\partial N} = A - \frac{\partial S}{\partial N}.
+\end{equation}
+$A$ is already known, so the only new ingredient is the coalescence part. The operator
+returns $\text{rate}(N)$, and $S_k = \text{rate}_k\,\Delta x_k$, so what we need is
+\begin{equation}
+  \boxed{\;J_{km} \equiv \frac{\partial\,\text{rate}_k}{\partial N_m}\;}
+  \qquad\text{and then}\qquad
+  \frac{\partial F}{\partial N} = A - J\,\Delta x \quad\text{(uniform grid).}
+\end{equation}
+$J_{km}$ answers: if one more droplet is put in cell $m$, how fast does cell $k$'s
+coalescence rate change?
+\begin{lstlisting}
+Jac  = A - op.jacobian(N) * grid.dx
+step = la.solve(Jac, -F)
+\end{lstlisting}
+
+\section{Chain rule: splitting $J$ into parts}
+
+The Smoluchowski source $s$ is naturally written in terms of the number concentration in
+each cell, $n_l = N_l\,\Delta x_l$, and the rate is that source per unit $x$,
+$\text{rate}_k = s_k/\Delta x_k$. So $\text{rate}$ depends on $N$ through $n$ and $s$, and
+the chain rule is
+\begin{equation}
+  J_{km}
+  = \frac{\partial\,\text{rate}_k}{\partial N_m}
+  = \sum_{i}\sum_{l}
+    \frac{\partial\,\text{rate}_k}{\partial s_i}\,
+    \frac{\partial s_i}{\partial n_l}\,
+    \frac{\partial n_l}{\partial N_m}
+  = \sum_{i}\sum_{l}
+    \frac{\delta_{ki}}{\Delta x_k}\,
+    \frac{\partial s_i}{\partial n_l}\,
+    \delta_{lm}\,\Delta x_m
+  = \frac{\partial s_k}{\partial n_m}\,\frac{\Delta x_m}{\Delta x_k}.
+  \label{eq:chain}
+\end{equation}
+The first and last factors are diagonal ($\text{rate}_k$ depends only on $s_k$, and $n_l$
+only on $N_l$), so the sums collapse to a single term. On a uniform grid
+$\Delta x_m/\Delta x_k = 1$, and $J = \partial s/\partial n$. The real work is
+$\partial s/\partial n$.
+
+\section{Computing the parts}
+
+\subsection{The source $s(n)$}
+
+With kernel $K_{ij}=K_{ji}$ (from \texttt{kernel.py}) and $w_k(i,j)$ the fraction of the
+droplet formed by merging $i$ and $j$ that is assigned to cell $k$,
+\begin{equation}
+  s_k(n) = \underbrace{\sum_{i,j} \tfrac12 K_{ij}\, n_i n_j\, w_k(i,j)}_{\text{gain}_k}
+         - \underbrace{n_k \sum_j K_{kj}\, n_j}_{\text{loss}_k}.
+\end{equation}
+The merged volume $v_i+v_j$ falls between cell centres $\ell=\mathrm{lo}(i,j)$ and
+$h=\mathrm{hi}(i,j)$, and is split to conserve number and volume:
+\begin{equation}
+  w_k(i,j) = f_{\mathrm{lo}}(i,j)\,\delta_{k\ell} + f_{\mathrm{hi}}(i,j)\,\delta_{kh},
+  \qquad
+  f_{\mathrm{hi}} = \frac{v_i+v_j-v_\ell}{v_h-v_\ell},\quad f_{\mathrm{lo}} = 1-f_{\mathrm{hi}}.
+\end{equation}
+
+\subsection{Derivative of the gain}
+
+By the product rule, and since $K_{ij}$ and $w_k(i,j)$ are symmetric in $(i,j)$,
+\begin{equation}
+  \frac{\partial\,\text{gain}_k}{\partial n_m}
+  = \tfrac12\sum_j K_{mj} n_j w_k(m,j) + \tfrac12\sum_i K_{im} n_i w_k(i,m)
+  = \sum_j K_{mj}\, n_j\, w_k(m,j) \equiv G_{km}.
+\end{equation}
+One extra droplet in cell $m$ collides with cell $j$ at rate $K_{mj}n_j$, and each merger
+deposits into cell $k$ the fraction $w_k(m,j)$. Inserting the merge fractions,
+\begin{equation}
+  G_{km} = \sum_j K_{mj}\, n_j \left[ f_{\mathrm{lo}}(m,j)\,\delta_{k,\mathrm{lo}(m,j)}
+         + f_{\mathrm{hi}}(m,j)\,\delta_{k,\mathrm{hi}(m,j)} \right],
+  \label{eq:G}
+\end{equation}
+so each pair $(m,j)$ contributes $K_{mj} n_j f_{\mathrm{lo}}$ to entry
+$(\mathrm{lo}(m,j),\,m)$ of $G$, and $K_{mj} n_j f_{\mathrm{hi}}$ to entry
+$(\mathrm{hi}(m,j),\,m)$.
+
+\subsection{Derivative of the loss}
+
+\begin{equation}
+  \frac{\partial\,\text{loss}_k}{\partial n_m}
+  = \underbrace{\delta_{km}\,(Kn)_k}_{\text{(a)}} + \underbrace{n_k K_{km}}_{\text{(b)}}.
+\end{equation}
+(a) The extra droplet is itself in cell $k$ and is lost at cell $k$'s collision rate.
+(b) It gives cell $k$'s droplets one more partner to collide with.
+
+\subsection{Together}
+
+\begin{equation}
+  \frac{\partial s}{\partial n} = G - \operatorname{diag}(Kn) - \operatorname{diag}(n)\,K .
+  \label{eq:dsdn}
+\end{equation}
+Since $s$ is quadratic in $n$, this is exact and linear in $n$.
+
+\section{Code}
+
+Each line of \texttt{jacobian()} computes one of the parts above. $G$ is built by forming
+all $N_{\text{cells}}^2$ pair contributions of eq.~(\ref{eq:G}) at once and scatter-adding
+them with \texttt{np.bincount}, using the same precomputed \texttt{\_lo}, \texttt{\_hi},
+\texttt{\_f\_lo}, \texttt{\_f\_hi} as \texttt{rate()}:
+\begin{lstlisting}
+n = N * dx                                  # n_i = N_i dx_i
+Kn_pair = (self.K * n[None, :]).ravel()     # K_mj n_j; pair (m,j) at m*Ncells + j
+col = np.repeat(np.arange(Ncells), Ncells)  # m of each pair
+G = (np.bincount(self._lo * Ncells + col,
+                 weights=Kn_pair * self._f_lo, minlength=Ncells**2)
+     + np.bincount(self._hi * Ncells + col,
+                   weights=Kn_pair * self._f_hi, minlength=Ncells**2)
+     ).reshape(Ncells, Ncells)              # G[k, m], eq. (8)
+dS_dn = G - np.diag(self.K @ n) - n[:, None] * self.K   # eq. (10)
+return dS_dn * dx[None, :] / dx[:, None]                # eq. (4)
+\end{lstlisting}
+Here \texttt{self.\_lo * Ncells + col} is the flat index of entry
+$(\mathrm{lo}(m,j),\,m)$, \texttt{bincount} performs the sum over $j$, and
+\texttt{n[:, None] * self.K} is $\operatorname{diag}(n)\,K$.
+
+\section{Checks}
+
+Because $J$ is exact, Newton converges quadratically: at the benchmark the relative
+residual goes $2\times10^{-2} \to 2\times10^{-4} \to 2\times10^{-8} \to 3\times10^{-14}$.
+$J$ is dense (every size can collide with every other), so the cost of the solve grows as
+$N_{\text{cells}}^3$. The tests check $J$ against central finite differences, column by
+column, on both a uniform and a log-spaced grid.
+
+\end{document}

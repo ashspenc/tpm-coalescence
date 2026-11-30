@@ -1,0 +1,161 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{listings,xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{language=Python, basicstyle=\ttfamily\small, columns=fullflexible,
+        keepspaces=true, frame=single, rulecolor=\color{black!30},
+        commentstyle=\color{black!55}, keywordstyle=\color{blue!60!black}}
+
+\title{Derivatives of the steady coalescence model:\\ the implicit function theorem}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent Code: \texttt{\_solve\_N\_jvp} in \texttt{relevon/model.py}.
+
+\section{The derivative Relevon needs}
+
+Relevon needs the Jacobian of the model's predictions with respect to its parameters,
+\begin{equation}
+  J_{kp} = \frac{\partial y_k}{\partial \theta_p},
+  \qquad k = 1,\dots,19 \text{ (instrument bins)},\quad p = 1,\dots,6 \text{ (parameters)},
+\end{equation}
+with $\theta = (\log D_x, \log s, \log J_{inj}, \log r_{dry}, \log h, \log\eta)$. Each entry says
+how much the prediction in bin $k$ changes when parameter $p$ is nudged. The Fisher information
+is $J^{\mathsf T}J$, and MBAM also needs second derivatives.
+
+The model gets from $\theta$ to $y$ in three steps:
+\begin{equation}
+  \theta \;(6)
+  \;\xrightarrow{\;F(N,\theta)=0\;}\; N \;(2000)
+  \;\xrightarrow{\;\mu_k = V\Delta x \sum_{i\in k} N_i\;}\; \mu \;(19)
+  \;\xrightarrow{\;y_k = 2\sqrt{\mu_k}\;}\; y \;(19),
+\end{equation}
+so by the chain rule
+\begin{equation}
+  \underbrace{\frac{\partial y}{\partial \theta}}_{19\times 6}
+  = \underbrace{\frac{\partial y}{\partial \mu}}_{19\times 19}\;
+    \underbrace{\frac{\partial \mu}{\partial N}}_{19\times 2000}\;
+    \underbrace{\frac{\partial N}{\partial \theta}}_{2000\times 6}.
+\end{equation}
+The first two factors are trivial: $\partial y_k/\partial\mu_k = 1/\sqrt{\mu_k}$ (diagonal), and
+$\partial\mu_k/\partial N_i = V\Delta x$ if cell $i$ is in bin $k$, else $0$ (a constant
+matrix). The hard factor is
+\begin{equation}
+  \boxed{\;\frac{\partial N_i}{\partial \theta_p}\;}
+  \qquad\text{how the steady distribution in every cell changes with each parameter.}
+\end{equation}
+
+\section{The obstacle}
+
+There is no formula $N = N(\theta)$. There is only an equation that the steady distribution
+satisfies,
+\begin{equation}
+  F(N,\theta) = A(\theta)\,N - b(\theta) - S(N;\theta) = 0,
+  \label{eq:F}
+\end{equation}
+where $A$ is condensation, diffusion and settling, $b$ is the injection, and $S$ is
+coalescence, quadratic in $N$. Newton's method finds $N$ for a given $\theta$. The obvious
+ways to differentiate it are poor:
+\begin{itemize}
+  \item \textbf{Finite differences}, $\big(N(\theta + h e_p) - N(\theta)\big)/h$: a full extra
+        Newton solve per parameter, accuracy depending on $h$, worse for second derivatives.
+  \item \textbf{Differentiating through Newton's iterations}: expensive, depends on how many
+        iterations ran, and poorly supported for loops in JAX.
+\end{itemize}
+
+\section{The implicit function theorem}
+
+For every $\theta$, the solution satisfies the equation, so the function
+\begin{equation}
+  g(\theta) = F\big(N(\theta),\,\theta\big)
+\end{equation}
+is zero for every $\theta$, and its derivative is zero. By the chain rule, with $\theta$
+appearing both directly and through $N(\theta)$,
+\begin{equation}
+  0 = \frac{dg}{d\theta}
+    = \underbrace{\frac{\partial F}{\partial N}}_{\text{known}}\,
+      \underbrace{\frac{dN}{d\theta}}_{\text{unknown}}
+    + \underbrace{\frac{\partial F}{\partial \theta}}_{\text{known}} ,
+\end{equation}
+so the unknown satisfies a linear equation:
+\begin{equation}
+  \boxed{\;\frac{\partial F}{\partial N}\,\frac{dN}{d\theta_p} = -\frac{\partial F}{\partial \theta_p}\;}
+  \label{eq:ift}
+\end{equation}
+Both coefficients are partial derivatives of the \emph{formula} $F$, evaluated at the solution:
+\begin{itemize}
+  \item $\partial F/\partial N = A - \partial S/\partial N$ is the same Jacobian Newton's method
+        uses, derived in the companion note on the Jacobian;
+  \item $\partial F/\partial \theta_p$ is taken with $N$ held fixed, which is easy because
+        $\theta$ appears explicitly in $A$, $b$ and the kernel.
+\end{itemize}
+The theorem requires $\partial F/\partial N$ to be invertible, which it is: Newton solves with it.
+So: \textbf{solve Newton once for $N$, then one linear solve per parameter gives
+$dN/d\theta$ exactly.}
+
+\paragraph{One-variable example.} $F(N,\theta) = N^2 - \theta = 0$, with solution
+$N = \sqrt\theta$ (pretend it is unknown). Eq.~(\ref{eq:ift}) gives
+\begin{equation}
+  2N\,\frac{dN}{d\theta} = 1
+  \quad\Longrightarrow\quad
+  \frac{dN}{d\theta} = \frac{1}{2N} = \frac{1}{2\sqrt\theta},
+\end{equation}
+the derivative of $\sqrt\theta$, found without the solution formula.
+
+\paragraph{Example column: $\eta$.} The kernel strength enters only through coalescence,
+$F = AN - b - \eta\,\tilde S(N)$, with $\tilde S$ the source for the unscaled Hall kernel.
+With $N$ fixed, $\partial F/\partial\log\eta = \eta\,\partial F/\partial\eta = -S(N)$, so
+\begin{equation}
+  \frac{\partial F}{\partial N}\,\frac{\partial N}{\partial \log\eta} = S(N).
+\end{equation}
+The response of the steady distribution to a slightly stronger kernel is the coalescence source
+itself, passed through the inverse of the steady-state operator.
+
+\section{In the code}
+
+\texttt{@jax.custom\_jvp} tells JAX not to differentiate through the Newton loop and to use
+eq.~(\ref{eq:ift}) instead. JAX supplies a direction $d\theta$ and gets back
+$dN = (dN/d\theta)\,d\theta$:
+\begin{lstlisting}
+@_solve_N.defjvp
+def _solve_N_jvp(primals, tangents):
+    params, cond = primals
+    dparams, dcond = tangents
+    N = _solve_N(params, cond)                     # converged solution (Newton)
+    _, dF = jax.jvp(lambda p, c: _residual(N, p, c),
+                    (params, cond), (dparams, dcond))   # dF/dtheta . dtheta, N fixed
+    dN = -jnp.linalg.solve(_jacobian_N(N, params, cond), dF)   # eq. (8)
+    return N, dN
+\end{lstlisting}
+JAX then applies the binning and $2\sqrt{\cdot}$ automatically to give the $19\times 6$
+Jacobian.
+
+\section{Why this approach}
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+ & Finite differences & Implicit function theorem \\
+\midrule
+Extra cost per parameter & a full Newton solve & one linear solve, known matrix \\
+Accuracy & depends on step $h$ & exact to round-off \\
+Depends on iterations? & yes & no, only on the solution \\
+Second derivatives (MBAM) & poor & differentiate eq.~(\ref{eq:ift}) again \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Because the rule is written in differentiable JAX operations, JAX can differentiate it
+again, which gives the second derivatives MBAM's geodesic needs. Earlier checks: first
+derivatives agree with finite differences to $\sim\!3\times10^{-9}$, second derivatives to
+$\sim\!3\times10^{-8}$.
+
+\paragraph{Linear special case.} Without coalescence, $F = A(\theta)N - b(\theta)$, and
+eq.~(\ref{eq:ift}) reduces to the familiar tangent equation $A\,dN = db - dA\,N$.
+
+\end{document}
