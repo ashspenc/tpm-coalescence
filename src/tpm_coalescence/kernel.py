@@ -10,9 +10,6 @@ with Stokes fall speed V = C_stk * r^2 (the same law fp-smol uses for
 settling) and collection efficiency E. E can be the Hall (1980) table as
 used in CODT, unity (pure geometric sweep-out), or any user-supplied
 function E(R, r). The multiplier eta scales the whole kernel.
-
-The Golovin (sum) kernel K = b (v_i + v_j) is included for validation,
-since it has an exact analytic solution.
 """
 
 import numpy as np
@@ -155,7 +152,12 @@ def gravitational_kernel(r, C_stk, efficiency="hall", eta=1.0, w_max=None):
     Returns
     -------
     ndarray, shape (Ncells, Ncells)
-        Symmetric kernel, m^3/s. Zero on the diagonal.
+        Symmetric kernel, m^3/s. Zero on the diagonal. 
+        Entry K[i, j] is the collision rate coefficient 
+        between a droplet of size i and a droplet of size j. 
+        It has units of m³/s: the volume of air that one 
+        droplet "sweeps out" relative to the other each second, 
+        counting only the part that actually results in a hit.
     """
     r = np.asarray(r, dtype=float)
     E_func = EFFICIENCIES[efficiency] if isinstance(efficiency, str) else efficiency
@@ -171,26 +173,3 @@ def gravitational_kernel(r, C_stk, efficiency="hall", eta=1.0, w_max=None):
     rel_speed = np.abs(V[:, None] - V[None, :])
 
     return eta * geometric * rel_speed * E_func(R_big, r_small)
-
-
-def golovin_kernel(r, b):
-    """
-    Golovin (sum) kernel K[i, j] = b (v_i + v_j), v = (4/3) pi r^3.
-
-    Has an exact analytic solution (see coalescence.golovin_solution),
-    used for validation.
-
-    Parameters
-    ----------
-    r : ndarray, shape (Ncells,)
-        Cell-center radii, meters.
-    b : float
-        Golovin constant, 1/s.
-
-    Returns
-    -------
-    ndarray, shape (Ncells, Ncells)
-        Kernel, m^3/s.
-    """
-    v = (4.0 / 3.0) * np.pi * np.asarray(r, dtype=float) ** 3
-    return b * (v[:, None] + v[None, :])

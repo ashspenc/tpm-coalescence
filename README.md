@@ -50,11 +50,9 @@ roughly Gaussian with σ = 1, as Relevon's likelihood assumes. With η → 0,
 | Path | What it is |
 |---|---|
 | `src/tpm_coalescence/kernel.py` | Collision kernel: K = π(r_i + r_j)² · \|v_fall(r_i) − v_fall(r_j)\| · E, with Hall (1980) efficiencies |
-| `src/tpm_coalescence/coalescence.py` | Smoluchowski operator (coalescence gain − loss per size cell, conserving number and volume of each merger) and a box model |
+| `src/tpm_coalescence/coalescence.py` | Smoluchowski operator: coalescence gain − loss per size cell, conserving number and volume of each merger |
 | `src/tpm_coalescence/solver_steady_coal.py` | Steady FP-Smol + coalescence, F(N) = A N − b − S(N) = 0, solved by Newton's method starting from the solution without coalescence |
-| `src/tpm_coalescence/grid_log.py` | Log-spaced grid for the box model |
-| `tests/` | Tests: kernel and operator (incl. exact Golovin solution), solver (zero kernel, number budget, Jacobian, convergence) |
-| `scripts/coalescence_box_model.py` | Coalescence-only validation; writes `figures/golovin_validation.png` and `figures/hall_box_model.png` |
+| `tests/` | Kernel and operator tests, including a coalescence-only box model checked against the exact Golovin solution; solver tests (zero kernel, number budget, Jacobian, convergence) |
 | `notebooks/q1_coalescence_effect.ipynb` | Solves the benchmark chamber with and without coalescence and compares them |
 
 The base Fokker–Planck solver (`fp_smol`: grid, physics, steady solve) is installed

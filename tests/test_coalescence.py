@@ -1,8 +1,21 @@
+"""
+Tests for the collision kernel and the coalescence operator.
+
+The operator is validated against an exact answer by running it alone in a
+box (no condensation or settling) with the Golovin kernel K = b (v_i + v_j),
+for which the Smoluchowski equation has an analytic solution, and with the
+Hall kernel on the standard Berry-Reinhardt / Bott (1998) rain case. The box
+model, the Golovin kernel and solution, and the log-spaced grid they use are
+validation tools only, so they live in this file rather than in the package.
+"""
+from dataclasses import dataclass
+
 import numpy as np
 import pytest
+from scipy.integrate import solve_ivp
+from scipy.special import ive
 
-from fp_smol.grid import make_grid
-from tpm_coalescence.grid_log import make_log_grid
+from fp_smol.grid import Grid, make_grid
 from fp_smol.physics import stokes_settling_coefficient, air_density
 from tpm_coalescence.kernel import (
     R_HALL,
@@ -11,16 +24,189 @@ from tpm_coalescence.kernel import (
     efficiency_hall,
     efficiency_unity,
     gravitational_kernel,
-    golovin_kernel,
 )
-from tpm_coalescence.coalescence import (
-    CoalescenceOperator,
-    run_box_model,
-    total_number,
-    total_volume,
-    droplet_volume,
-    golovin_solution,
-)
+from tpm_coalescence.coalescence import CoalescenceOperator, droplet_volume
+
+
+# ---------------------------------------------------------------------
+# Validation tools: log grid, box model, Golovin kernel and exact solution
+# ---------------------------------------------------------------------
+
+
+def make_log_grid(r_min, r_max, Ncells):
+    """
+    Build a grid with cell faces log-spaced in radius, stored in x = r^2.
+
+    Coalescence moves droplets across orders of magnitude in size, which
+    a grid uniform in x resolves poorly. This grid has a constant ratio
+    between neighboring face radii, and per-cell widths dx (an array).
+    Used only for the box-model validation here: the Fokker-Planck
+    solvers assume a uniform scalar dx.
+
+    Parameters
+    ----------
+    r_min : float
+        Minimum radius, meters. Must be > 0.
+    r_max : float
+        Maximum radius, meters.
+    Ncells : int
+        Number of cells.
+
+    Returns
+    -------
+    Grid
+        As fp_smol.grid.make_grid, except dx is an ndarray of shape (Ncells,).
+    """
+    if r_min <= 0:
+        raise ValueError("r_min must be > 0 for a log-spaced grid.")
+    if r_max <= r_min:
+        raise ValueError("r_max must be > r_min.")
+    if Ncells < 1:
+        raise ValueError("Ncells must be >= 1.")
+
+    xf = np.geomspace(r_min, r_max, Ncells + 1) ** 2
+    xc = 0.5 * (xf[:-1] + xf[1:])
+    dx = np.diff(xf)
+    r_c = np.sqrt(xc)
+
+    return Grid(xf=xf, xc=xc, dx=dx, r_c=r_c, Ncells=Ncells)
+
+
+def golovin_kernel(r, b):
+    """
+    Golovin (sum) kernel K[i, j] = b (v_i + v_j), v = (4/3) pi r^3.
+
+    Has an exact analytic solution (see golovin_solution below),
+    used for validation.
+
+    Parameters
+    ----------
+    r : ndarray, shape (Ncells,)
+        Cell-center radii, meters.
+    b : float
+        Golovin constant, 1/s.
+
+    Returns
+    -------
+    ndarray, shape (Ncells, Ncells)
+        Kernel, m^3/s.
+    """
+    v = (4.0 / 3.0) * np.pi * np.asarray(r, dtype=float) ** 3
+    return b * (v[:, None] + v[None, :])
+
+
+@dataclass
+class BoxModelResult:
+    """
+    Results of a coalescence-only box-model integration.
+
+    Attributes
+    ----------
+    time : ndarray, shape (nt,)
+        Output times, seconds.
+    N : ndarray, shape (nt, Ncells)
+        Number density in x = r^2 space at each output time.
+    """
+
+    time: np.ndarray
+    N: np.ndarray
+
+
+def run_box_model(op, N0, t_end, t_eval=None, rtol=1e-6):
+    """
+    Integrate dN/dt = coalescence only, with scipy's adaptive RK45.
+
+    Parameters
+    ----------
+    op : CoalescenceOperator
+    N0 : ndarray, shape (Ncells,)
+        Initial number density in x = r^2 space.
+    t_end : float
+        Final time, seconds.
+    t_eval : array_like, optional
+        Output times. Defaults to [0, t_end].
+    rtol : float
+        Relative tolerance for the integrator.
+
+    Returns
+    -------
+    BoxModelResult
+    """
+    N0 = np.asarray(N0, dtype=float)
+    t_eval = np.asarray(t_eval if t_eval is not None else [0.0, t_end])
+
+    # Integrate water per cell, y = N dx v, rather than N. N spans many
+    # orders of magnitude between small and large drops, so an absolute
+    # tolerance scaled to max(N) leaves the large-drop cells effectively
+    # uncontrolled (spurious oscillations); water per cell is comparable
+    # across sizes.
+    w = op.grid.dx * op.v
+    y0 = N0 * w
+    atol = 1e-10 * np.max(np.abs(y0))
+
+    sol = solve_ivp(lambda t, y: op.rate(y / w) * w, (0.0, t_end), y0,
+                    t_eval=t_eval, method="RK45", rtol=rtol, atol=atol)
+    if not sol.success:
+        raise RuntimeError(f"Box-model integration failed: {sol.message}")
+
+    return BoxModelResult(time=sol.t, N=sol.y.T / w)
+
+
+def total_number(N, grid):
+    """Total number concentration sum(N dx), #/m^3."""
+    return np.sum(N * grid.dx, axis=-1)
+
+
+def total_volume(N, grid):
+    """Total droplet volume per unit air volume sum(N dx v), m^3/m^3."""
+    return np.sum(N * grid.dx * droplet_volume(grid.xc), axis=-1)
+
+
+def golovin_solution(x, t, N0, v0, b):
+    """
+    Exact solution for the Golovin kernel K = b (u + v) with an
+    exponential initial distribution n(v, 0) = (N0/v0) exp(-v/v0)
+    (Golovin 1963; Scott 1968):
+
+        n(v, t) = (N0/v0) (1 - tau) exp(-(1 + tau) X) I1(2 X sqrt(tau))
+                  / (X sqrt(tau)),
+        X = v/v0,  tau = 1 - exp(-b N0 v0 t)
+
+    returned as a density in x = r^2 space, N(x) = n(v) dv/dx.
+
+    Parameters
+    ----------
+    x : array_like
+        Points in x = r^2 space, m^2.
+    t : float
+        Time, seconds.
+    N0 : float
+        Initial total number concentration, #/m^3.
+    v0 : float
+        Initial mean droplet volume, m^3.
+    b : float
+        Golovin constant, 1/s.
+
+    Returns
+    -------
+    ndarray
+        N(x, t), #/(m^3 m^2).
+    """
+    x = np.asarray(x, dtype=float)
+    X = droplet_volume(x) / v0
+    dv_dx = 2.0 * np.pi * np.sqrt(x)
+
+    tau = 1.0 - np.exp(-b * N0 * v0 * t)
+    if tau == 0.0:
+        n_v = (N0 / v0) * np.exp(-X)
+    else:
+        s = np.sqrt(tau)
+        z = 2.0 * X * s
+        # exp(-(1+tau) X) I1(z) = ive(1, z) exp(z - (1+tau) X), with
+        # z - (1+tau) X = -X (1 - s)^2, which stays bounded.
+        n_v = (N0 / v0) * (1 - tau) * ive(1, z) * np.exp(-X * (1 - s) ** 2) / (X * s)
+
+    return n_v * dv_dx
 
 
 # Golovin validation case: 10 um mean-volume radius, 100 cm^-3,
