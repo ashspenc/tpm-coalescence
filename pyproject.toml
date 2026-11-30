@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tpm-coalescence"
+version = "0.1.0"
+description = "Collision-coalescence in the FP-Smol steady chamber model, and its identifiability with Relevon (MBAM)"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "scipy",
+    "matplotlib",
+    # base Fokker-Planck solver, read-only, pinned to a commit
+    "fp-smol @ git+https://github.com/dawsoncollins99/fp-smol.git@13cfd481f20b24ab010fdd05168d2bc604245433",
+]
+
+[project.optional-dependencies]
+relevon = ["jax"]                              # the Relevon model files and checks
+dev = ["pytest", "pandas", "ipykernel", "nbclient"]   # tests and notebooks
+
+[tool.setuptools.packages.find]
+where = ["src"]
