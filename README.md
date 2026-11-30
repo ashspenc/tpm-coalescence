@@ -44,3 +44,29 @@ These are the files uploaded to Relevon. Each follows the Relevon template for i
 Both models predict `2√(expected counts)` in each bin, which makes Poisson counts
 roughly Gaussian with σ = 1, as Relevon's likelihood assumes. With η → 0,
 `full_coal` reduces exactly to `full`.
+
+## Question 1: the coalescence solver
+
+| Path | What it is |
+|---|---|
+| `src/tpm_coalescence/kernel.py` | Collision kernel: K = π(r_i + r_j)² · \|v_fall(r_i) − v_fall(r_j)\| · E, with Hall (1980) efficiencies |
+| `src/tpm_coalescence/coalescence.py` | Smoluchowski operator (coalescence gain − loss per size cell, conserving number and volume of each merger) and a box model |
+| `src/tpm_coalescence/solver_steady_coal.py` | Steady FP-Smol + coalescence, F(N) = A N − b − S(N) = 0, solved by Newton's method starting from the solution without coalescence |
+| `src/tpm_coalescence/grid_log.py` | Log-spaced grid for the box model |
+| `tests/` | Tests: kernel and operator (incl. exact Golovin solution), solver (zero kernel, number budget, Jacobian, convergence) |
+| `scripts/coalescence_box_model.py` | Coalescence-only validation; writes `figures/golovin_validation.png` and `figures/hall_box_model.png` |
+| `notebooks/q1_coalescence_effect.ipynb` | Solves the benchmark chamber with and without coalescence and compares them |
+
+The base Fokker–Planck solver (`fp_smol`: grid, physics, steady solve) is installed
+read-only from [dawsoncollins99/fp-smol](https://github.com/dawsoncollins99/fp-smol),
+pinned to a commit in `pyproject.toml`.
+
+### Setup
+
+```bash
+uv venv .venv
+uv pip install --python .venv/bin/python -e ".[relevon,dev]"
+.venv/bin/python -m pytest tests
+```
+
+For the notebook, pick `.venv/bin/python` as the kernel.
