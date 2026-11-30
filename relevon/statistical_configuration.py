@@ -19,7 +19,7 @@ records = [
 kwargs = dict(
 
     prediction_layout=[
-        19,   # bins ~1 um wide from 1 to 20 um, all above r_det = 1 um (see full.py)
+        19,   # bins ~1 um wide from 1 to 20 um, all above r_det = 1 um (see model.py)
     ],
 
     # Optional covariance structure (assumed to be identity if ommited)
@@ -46,7 +46,7 @@ kwargs = dict(
 
 # Return one x value per prediction this record emits. `series` is optional and
 # splits values into separate traces.
-# Bin-centre radii in um; the bin edges must match full.py and full_coal.py.
+# Bin-centre radii in um; the bin edges must match model.py.
 def plot_record(record):
     r_min, r_max = 0.0325, 30.0
     xf = np.linspace(r_min**2, r_max**2, 2001)                    # 2000-cell grid faces

@@ -23,16 +23,16 @@ def predict_record(params, record):
     """Return model prediction for a single record.
 
     Steady FP-Smol with coalescence (units um, s, cm^-3): the steady
-    Fokker-Planck problem of full.py plus the Smoluchowski collision term
-    with the gravitational Hall kernel (as in CODT and fp_smol.kernel),
-    scaled by eta:
+    Fokker-Planck problem (condensation, turbulent diffusion, settling,
+    injection) plus the Smoluchowski collision term with the gravitational
+    Hall kernel (as in CODT and tpm_coalescence.kernel), scaled by eta:
 
         dJ/dx + lambda(x) N = C_eta[N](x)
 
     Solved by Newton's method from the no-coalescence solution; derivatives
     use the implicit function theorem at the converged solution (exact, and
     differentiable again for MBAM's second derivatives). eta -> 0
-    (log_eta -> -inf) recovers full.py.
+    (log_eta -> -inf) removes coalescence.
 
     Args:
         params: 1-D array of parameter values (length n_params).
@@ -51,9 +51,9 @@ def predict_record(params, record):
 # Helpers used by predict_record
 # ---------------------------------------------------------------------
 
-# Fixed grid and binning. 2000 cells (not 8000 as in full.py): the collision
-# term couples every pair of cells, O(N_CELLS^2). 2000 cells reproduce
-# 8000-cell results to <0.1% for D_x >= 1 um^4/s (0.5% at D_x = 0.01).
+# Fixed grid and binning. 2000 cells: the collision term couples every pair
+# of cells, O(N_CELLS^2). 2000 cells reproduce 8000-cell results to <0.1%
+# for D_x >= 1 um^4/s (0.5% at D_x = 0.01).
 N_CELLS = 2000
 R_MIN = 0.0325          # um
 R_MAX = 30.0            # um
@@ -64,7 +64,7 @@ DX = XF[1] - XF[0]
 R_C = np.sqrt(XC)
 
 # Instrument bins: ~1 um wide in radius from 1 to 20 um, edges snapped up to
-# faces of this grid; identical to full.py's bins. Must match nominal.py.
+# faces of this grid. Must match plot_record in statistical_configuration.py.
 R_EDGES_TARGET = np.arange(1.0, 21.0)               # um
 BIN_FACES = np.ceil((R_EDGES_TARGET**2 - R_MIN**2) / (R_MAX**2 - R_MIN**2) * 2000).astype(int)
 BIN_EDGES_R = np.sqrt(XF[BIN_FACES])                # bin edges, um
@@ -90,7 +90,7 @@ def observed_bins(record):
     return np.nonzero(BIN_EDGES_R[:-1] >= float(record.get("r_det", 0.0)))[0]
 
 
-# --- Hall (1980) collection efficiency, as in CODT and fp_smol.kernel -------
+# --- Hall (1980) collection efficiency, as in CODT and tpm_coalescence.kernel
 R_HALL = np.array([5.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0,
                    100.0, 150.0, 200.0, 300.0])
 P_HALL = np.linspace(0.0, 1.0, 21)
@@ -111,7 +111,7 @@ E_HALL = np.array([
 
 
 def _efficiency_hall(R_um, r_um):
-    """Bilinear Hall efficiency, exactly as fp_smol.kernel.efficiency_hall."""
+    """Bilinear Hall efficiency, exactly as tpm_coalescence.kernel.efficiency_hall."""
     Rc = np.clip(R_um, R_HALL[0], R_HALL[-1])
     p = np.clip(r_um / np.maximum(R_um, 1e-30), P_HALL[0], P_HALL[-1])
     ix = np.clip(np.searchsorted(R_HALL, Rc) - 1, 0, len(R_HALL) - 2)
@@ -133,7 +133,7 @@ _K_SHAPE = jnp.asarray(np.pi * ((_ri + _rj) * 1e-6) ** 2
 
 # Merge targets: the merged volume v_i + v_j is split between the bracketing
 # cells lo/hi conserving number and volume; beyond the last cell centre it
-# goes to the last cell conserving volume only (fp_smol.coalescence).
+# goes to the last cell conserving volume only (tpm_coalescence.coalescence).
 _v = XC**1.5
 _v_new = (_v[:, None] + _v[None, :]).ravel()
 _k = np.searchsorted(_v, _v_new, side="right") - 1
@@ -219,7 +219,7 @@ def _residual(N, params, cond):
 
 
 def _jacobian_N(N, params, cond):
-    """Dense dF/dN = A - d(source)/dN (exact, see fp_smol.solver_steady_coal)."""
+    """Dense dF/dN = A - d(source)/dN (exact, see CoalescenceOperator.jacobian)."""
     lower, main, upper, b, K = _operators(params, cond)
     n = N * DX
     Kn_pair = (K * n[None, :]).ravel()

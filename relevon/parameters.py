@@ -8,12 +8,13 @@ parameters = Parameters(
         np.log(100.0),   # log_Jinj   J_inj = 100    cm^-3 s^-1
         np.log(0.065),   # log_r_dry  r_dry = 0.065  um (NaCl)
         np.log(1.0),     # log_h      h     = 1      m
+        np.log(1.0),     # log_eta    eta   = 1      (Hall kernel as tabulated)
     ]),
-    model_id="full",
+    model_id="model",
     metadata={
-        "description": "Initial parameter guess: FP-Smol steady benchmark "
-                       "(fp-smol examples/dx_estimation/core.py) with D_x = 1 um^4/s; "
-                       "also the true values of the synthetic dataset",
+        "description": "Initial parameter guess: FP-Smol steady benchmark with the "
+                       "Hall coalescence kernel at full strength; also the true values "
+                       "of the synthetic coalescence dataset",
         "source": "manual",
     },
 )
