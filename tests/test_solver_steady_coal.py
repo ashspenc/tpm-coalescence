@@ -14,7 +14,6 @@ from tpm_coalescence.coalescence import CoalescenceOperator
 from fp_smol.solver_steady import settling_loss_rate, solve_steady
 from tpm_coalescence.solver_steady_coal import (
     coalescence_source,
-    coalescence_jacobian,
     solve_steady_coalescence,
 )
 
@@ -43,7 +42,7 @@ def test_zero_kernel_reproduces_linear_steady_solution():
 def test_jacobian_matches_finite_differences():
     grid, Ax_c, D_x, lam, Jinj, op = _setup(Ncells=60, efficiency="unity", eta=1e3)
     N = solve_steady(grid, Ax_c, D_x, lam, Jinj)
-    Jac = coalescence_jacobian(op, N)
+    Jac = op.jacobian(N) * grid.dx          # d(source)/dN
     # The source is linear in any single N_m (K is zero on the diagonal), so
     # central differences are exact up to roundoff for any step. The step is
     # scaled to max(N), not N_m: N spans ~40 decades and a step ~N_m in a

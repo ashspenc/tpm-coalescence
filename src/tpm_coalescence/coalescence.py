@@ -21,6 +21,8 @@ number is not, for those pairs.
 
 The grid is fixed, so the target cells and fractions are precomputed
 once. Each rate evaluation is then O(Ncells^2) array arithmetic.
+CoalescenceOperator.jacobian gives the exact derivative of the rate, for
+Newton's method in the steady solver.
 """
 
 import numpy as np
@@ -103,3 +105,43 @@ class CoalescenceOperator:
         loss = n * (self.K @ n)
 
         return (gain - loss) / dx
+
+    def jacobian(self, N):
+        """
+        Exact Jacobian of rate(N) with respect to N.
+
+        Differentiating the Smoluchowski sum with respect to n_m gives
+
+            d(gain_k - loss_k)/dn_m = G[k, m] - delta_km sum_j K_kj n_j - n_k K_km,
+            G[k, m] = sum_j K_mj n_j w_k(m, j),
+
+        where G collects the merged droplets that one extra droplet in cell
+        m creates in cell k. With n = N dx and rate = (gain - loss) / dx,
+        d rate_k / dN_m = (d(gain_k - loss_k)/dn_m) dx_m / dx_k.
+
+        Parameters
+        ----------
+        N : ndarray, shape (Ncells,)
+            Number density in x = r^2 space, #/(m^3 m^2).
+
+        Returns
+        -------
+        ndarray, shape (Ncells, Ncells)
+            d rate_k / dN_m, 1/s. Dense: coalescence couples every pair of cells.
+        """
+        dx = self.grid.dx
+        Ncells = self.grid.Ncells
+        n = np.asarray(N, dtype=float) * dx
+
+        # Pair (m, j) is flat index m*Ncells + j. Its contribution to G[k, m]
+        # is K[m, j] n_j split between k = lo and k = hi as in rate().
+        Kn_pair = (self.K * n[None, :]).ravel()
+        col = np.repeat(np.arange(Ncells), Ncells)            # m for each flat pair
+        G = (np.bincount(self._lo * Ncells + col, weights=Kn_pair * self._f_lo,
+                         minlength=Ncells * Ncells)
+             + np.bincount(self._hi * Ncells + col, weights=Kn_pair * self._f_hi,
+                           minlength=Ncells * Ncells)).reshape(Ncells, Ncells)
+
+        dS_dn = G - np.diag(self.K @ n) - n[:, None] * self.K
+        dx = np.broadcast_to(dx, (Ncells,))
+        return dS_dn * dx[None, :] / dx[:, None]

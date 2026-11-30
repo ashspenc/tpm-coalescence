@@ -303,6 +303,22 @@ def test_rate_conserves_volume(C_stk):
     assert abs(dV) < 1e-12 * abs(loss_scale)
 
 
+def test_jacobian_matches_finite_differences_on_log_grid(C_stk):
+    # Per-cell dx (log grid) exercises the dx_m / dx_k factor in jacobian().
+    # rate is linear in any single N_m (K is zero on the diagonal), so
+    # central differences are exact up to roundoff.
+    grid = make_log_grid(r_min=1e-6, r_max=100e-6, Ncells=40)
+    op = CoalescenceOperator(grid, gravitational_kernel(grid.r_c, C_stk, efficiency="unity"))
+    N = gaussian_dsd(grid, 15e-6, 5e-6, 1e8)
+    J = op.jacobian(N)
+    for m in range(grid.Ncells):
+        h = 1e-3 * np.max(N * grid.dx) / grid.dx[m]
+        e = np.zeros_like(N)
+        e[m] = h
+        fd = (op.rate(N + e) - op.rate(N - e)) / (2 * h)
+        assert np.max(np.abs(J[:, m] - fd)) < 1e-8 * np.max(np.abs(J[:, m])) + 1e-30
+
+
 def test_number_loss_equals_collision_rate(golovin_setup):
     # Each collision removes exactly one droplet (away from the last cell),
     # so dM0/dt = -(1/2) sum K_ij n_i n_j; for Golovin this is -b M0 M1.

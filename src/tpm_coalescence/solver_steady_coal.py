@@ -16,12 +16,11 @@ where gain/loss are the cell-integrated coalescence gain and loss rates,
 #/(m^3 s). F is quadratic in N, so it is solved by Newton's method with
 the exact Jacobian
 
-    dF/dN = A - (G - diag(K n) - diag(n) K) dx,
-    G[k, m] = sum_j K[m, j] n_j W_k(m, j),
+    dF/dN = A - dS/dN,   dS/dN = op.jacobian(N) * dx
 
-where W_k(i, j) is the fraction of the merged droplet (i, j) assigned to
-cell k. The Jacobian is dense (coalescence couples every pair of cells),
-so this is meant for grids of a few thousand cells.
+(see CoalescenceOperator.jacobian). The Jacobian is dense (coalescence
+couples every pair of cells), so this is meant for grids of a few
+thousand cells.
 
 Conservation at the solution: every injected droplet either settles out
 or is consumed by a coalescence, so
@@ -72,31 +71,6 @@ def coalescence_source(op, N):
     return op.rate(N) * op.grid.dx
 
 
-def coalescence_jacobian(op, N):
-    """
-    Jacobian of the cell-integrated coalescence source with respect to N.
-
-    Returns
-    -------
-    ndarray, shape (Ncells, Ncells)
-        d(gain_k - loss_k)/dN_m.
-    """
-    Ncells = op.grid.Ncells
-    dx = op.grid.dx
-    n = np.asarray(N, dtype=float) * dx
-
-    # G[k, m] = sum_j K[m, j] n_j W_k(m, j); pair (m, j) is flat index m*Ncells + j
-    Kn_pair = (op.K * n[None, :]).ravel()
-    col = np.repeat(np.arange(Ncells), Ncells)            # m for each flat pair
-    G = (np.bincount(op._lo * Ncells + col, weights=Kn_pair * op._f_lo,
-                     minlength=Ncells * Ncells)
-         + np.bincount(op._hi * Ncells + col, weights=Kn_pair * op._f_hi,
-                       minlength=Ncells * Ncells)).reshape(Ncells, Ncells)
-
-    dS_dn = G - np.diag(op.K @ n) - n[:, None] * op.K
-    return dS_dn * dx                                     # chain rule, n_m = N_m dx
-
-
 def solve_steady_coalescence(grid, Ax_c, D_x, lam, Jinj, op,
                              tol=1e-10, max_iter=50, N0=None):
     """
@@ -140,7 +114,7 @@ def solve_steady_coalescence(grid, Ax_c, D_x, lam, Jinj, op,
     history = [np.linalg.norm(F) / scale]
     it = 0
     while history[-1] > tol and it < max_iter:
-        Jac = A - coalescence_jacobian(op, N)
+        Jac = A - op.jacobian(N) * grid.dx      # d(source)/dN, source = rate * dx
         step = la.solve(Jac, -F)
         # Backtrack if the full step increases the residual
         t = 1.0
